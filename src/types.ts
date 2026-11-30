@@ -10,9 +10,12 @@ export type PaymentStatus = 'Lunas' | 'Belum Lunas' | 'DP';
 
 export interface UserAccount {
   id: number;
+  uid?: string | null;
   username: string;
+  name?: string;
   full_name: string;
-  role: 'admin' | 'kasir';
+  email?: string | null;
+  role: 'owner' | 'admin' | 'kasir';
   created_at: string;
 }
 
@@ -32,6 +35,8 @@ export interface ShopSettings {
 export interface ServiceItem {
   id: number;
   name: string;
+  service_name?: string;
+  description?: string;
   price: number;
   unit: string;
   estimated_duration: string;
@@ -42,6 +47,7 @@ export interface ServiceItem {
 export interface Customer {
   id: number;
   name: string;
+  phone?: string;
   whatsapp: string;
   address: string;
   notes: string;
@@ -82,6 +88,8 @@ export interface LaundryTransaction {
 export interface ExpenseCategory {
   id: number;
   name: string;
+  category_name?: string;
+  description?: string;
   is_default: number;
   created_at: string;
 }
@@ -122,5 +130,16 @@ export interface InventoryLog {
   quantity: number;
   note: string;
   created_by: string;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: number;
+  type: string;
+  title: string;
+  message: string;
+  reference_type: string;
+  reference_id: number | null;
+  is_read: boolean;
   created_at: string;
 }

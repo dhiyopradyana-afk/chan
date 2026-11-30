@@ -30,7 +30,7 @@ import type {
   ShopSettings,
   UserAccount,
 } from './types';
-import { apiFetch } from './utils/api';
+import { apiFetch, setAccessToken } from './utils/api';
 import { isLowStock } from './utils/laundryLogic';
 import { AuthScreen } from './components/AuthScreen';
 import { ReceiptModal } from './components/ReceiptModal';
@@ -138,16 +138,19 @@ export default function App() {
     }, 4000);
   }, []);
 
-  const loadWorkspaceData = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async (role?: UserAccount['role']) => {
     setDataLoading(true);
     try {
+      const canReadExpenses = role === 'owner' || role === 'admin';
       const [s, svc, cust, tx, cats, exp, inv] = await Promise.all([
         apiFetch<ShopSettings>('/api/settings'),
         apiFetch<ServiceItem[]>('/api/services'),
         apiFetch<Customer[]>('/api/customers'),
         apiFetch<LaundryTransaction[]>('/api/transactions'),
         apiFetch<ExpenseCategory[]>('/api/expense-categories'),
-        apiFetch<Expense[]>('/api/expenses'),
+        canReadExpenses
+          ? apiFetch<Expense[]>('/api/expenses').catch(() => [])
+          : Promise.resolve([] as Expense[]),
         apiFetch<{ items: InventoryItem[]; logs: InventoryLog[] }>('/api/inventory'),
       ]);
       setSettings(s);
@@ -190,7 +193,7 @@ export default function App() {
 
   useEffect(() => {
     if (user) {
-      loadWorkspaceData();
+      loadWorkspaceData(user.role);
     }
   }, [user, loadWorkspaceData]);
 
@@ -200,6 +203,7 @@ export default function App() {
     } catch {
       // ignore
     }
+    setAccessToken(null);
     setUser(null);
     setActiveTab('dashboard');
     checkAuth();
@@ -227,7 +231,7 @@ export default function App() {
         logoUrl={shopPreview.logo_url}
         onAuthenticated={(loggedUser) => {
           setNeedsSetup(false);
-          if (loggedUser.role === 'admin') {
+          if (loggedUser.role === 'admin' || loggedUser.role === 'owner') {
             setHasExistingAdmin(true);
           }
           setUser(loggedUser);
@@ -308,7 +312,7 @@ export default function App() {
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-white">{user.full_name}</p>
               <p className="truncate text-xs text-slate-400">
-                @{user.username} · {user.role === 'admin' ? 'Admin' : 'Kasir'}
+                @{user.username} · {user.role === 'owner' ? 'Owner' : user.role === 'admin' ? 'Admin' : 'Kasir'}
               </p>
             </div>
             <button
@@ -408,7 +412,7 @@ export default function App() {
                   customers={customers}
                   settings={settings}
                   onTransactionCreated={(created) => {
-                    loadWorkspaceData();
+                    loadWorkspaceData(user.role);
                     setReceiptTx(created);
                   }}
                   onNotify={notify}
@@ -419,7 +423,7 @@ export default function App() {
                 <OrdersView
                   transactions={transactions}
                   settings={settings}
-                  onRefresh={loadWorkspaceData}
+                  onRefresh={() => loadWorkspaceData(user.role)}
                   onOpenReceipt={(tx) => setReceiptTx(tx)}
                   onNotify={notify}
                 />
@@ -429,7 +433,7 @@ export default function App() {
                 <ServicesView
                   services={services}
                   settings={settings}
-                  onRefresh={loadWorkspaceData}
+                  onRefresh={() => loadWorkspaceData(user.role)}
                   onNotify={notify}
                 />
               )}
@@ -439,7 +443,7 @@ export default function App() {
                   expenses={expenses}
                   categories={expenseCategories}
                   settings={settings}
-                  onRefresh={loadWorkspaceData}
+                  onRefresh={() => loadWorkspaceData(user.role)}
                   onNotify={notify}
                 />
               )}
@@ -449,7 +453,7 @@ export default function App() {
                   items={inventoryItems}
                   logs={inventoryLogs}
                   settings={settings}
-                  onRefresh={loadWorkspaceData}
+                  onRefresh={() => loadWorkspaceData(user.role)}
                   onNotify={notify}
                 />
               )}
@@ -457,7 +461,7 @@ export default function App() {
               {activeTab === 'customers' && (
                 <CustomersView
                   customers={customers}
-                  onRefresh={loadWorkspaceData}
+                  onRefresh={() => loadWorkspaceData(user.role)}
                   onOpenReceipt={(tx) => setReceiptTx(tx)}
                   onNotify={notify}
                 />

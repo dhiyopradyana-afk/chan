@@ -44,9 +44,10 @@ export function SettingsView({
   const [newUserName, setNewUserName] = useState('');
   const [newUserUsername, setNewUserUsername] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<'kasir' | 'admin'>('kasir');
+  const [newUserRole, setNewUserRole] = useState<'kasir' | 'admin' | 'owner'>('kasir');
 
   async function loadUsers() {
+    if (currentUser.role !== 'admin' && currentUser.role !== 'owner') return;
     try {
       const list = await apiFetch<UserAccount[]>('/api/users');
       setUsers(list);
@@ -549,7 +550,7 @@ export function SettingsView({
               Daftar Akun Kasir & Admin
             </h3>
 
-            {currentUser.role === 'admin' && (
+            {(currentUser.role === 'admin' || currentUser.role === 'owner') && (
               <form onSubmit={handleCreateUser} className="grid grid-cols-1 gap-2.5 rounded-lg bg-slate-50 p-3.5 sm:grid-cols-2">
                 <input
                   type="text"
@@ -582,11 +583,12 @@ export function SettingsView({
                   <select
                     aria-label="Peran staf"
                     value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value as 'kasir' | 'admin')}
+                    onChange={(e) => setNewUserRole(e.target.value as 'kasir' | 'admin' | 'owner')}
                     className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
                   >
                     <option value="kasir">Kasir</option>
                     <option value="admin">Admin</option>
+                    {currentUser.role === 'owner' && <option value="owner">Owner</option>}
                   </select>
                   <button
                     type="submit"
@@ -605,10 +607,12 @@ export function SettingsView({
                   <div>
                     <div className="font-semibold text-slate-900">{u.full_name}</div>
                     <div className="text-xs text-slate-500">
-                      @{u.username} · {u.role === 'admin' ? 'Administrator' : 'Kasir'}
+                      @{u.username} · {u.role === 'owner' ? 'Owner' : u.role === 'admin' ? 'Administrator' : 'Kasir'}
                     </div>
                   </div>
-                  {currentUser.role === 'admin' && u.id !== currentUser.id && (
+                  {(currentUser.role === 'admin' || currentUser.role === 'owner') &&
+                    u.id !== currentUser.id &&
+                    (currentUser.role === 'owner' || u.role !== 'owner') && (
                     <button
                       type="button"
                       onClick={() => handleDeleteUser(u)}
