@@ -57,6 +57,7 @@ type TabKey =
 
 interface AuthStatusResponse {
   needsSetup: boolean;
+  hasExistingAdmin: boolean;
   authenticated: boolean;
   user: UserAccount | null;
   shopPreview: {
@@ -106,6 +107,7 @@ const DEFAULT_SETTINGS: ShopSettings = {
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [hasExistingAdmin, setHasExistingAdmin] = useState(false);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [shopPreview, setShopPreview] = useState({
     shop_name: 'Elsir Laundry',
@@ -172,6 +174,7 @@ export default function App() {
     try {
       const status = await apiFetch<AuthStatusResponse>('/api/auth/status');
       setNeedsSetup(status.needsSetup);
+      setHasExistingAdmin(status.hasExistingAdmin);
       setShopPreview(status.shopPreview);
       setUser(status.user);
     } catch {
@@ -198,8 +201,8 @@ export default function App() {
       // ignore
     }
     setUser(null);
-    setNeedsSetup(false);
     setActiveTab('dashboard');
+    checkAuth();
   }
 
   function handleNavigate(tab: string) {
@@ -219,11 +222,14 @@ export default function App() {
     return (
       <AuthScreen
         needsSetup={needsSetup}
+        hasExistingAdmin={hasExistingAdmin}
         shopName={shopPreview.shop_name}
         logoUrl={shopPreview.logo_url}
-        adminWhatsapp={shopPreview.whatsapp}
         onAuthenticated={(loggedUser) => {
           setNeedsSetup(false);
+          if (loggedUser.role === 'admin') {
+            setHasExistingAdmin(true);
+          }
           setUser(loggedUser);
         }}
       />

@@ -1,37 +1,48 @@
-import { useState, type FormEvent } from 'react';
-import { Lock, LogIn, MessageCircle, Phone, ShieldCheck, UserPlus } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Lock, LogIn, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
-import { buildWhatsAppShareUrl } from '../utils/laundryLogic';
 import type { UserAccount } from '../types';
 
 interface AuthScreenProps {
   needsSetup: boolean;
+  hasExistingAdmin: boolean;
   shopName: string;
   logoUrl: string;
-  adminWhatsapp: string;
   onAuthenticated: (user: UserAccount) => void;
 }
 
 export function AuthScreen({
   needsSetup,
+  hasExistingAdmin,
   shopName,
   logoUrl,
-  adminWhatsapp,
   onAuthenticated,
 }: AuthScreenProps) {
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(needsSetup ? 'register' : 'login');
+  const [role, setRole] = useState<'admin' | 'kasir'>(needsSetup ? 'admin' : 'kasir');
   const [fullName, setFullName] = useState('');
   const [setupShopName, setSetupShopName] = useState(shopName || 'Elsir Laundry');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [adminAuthSecret, setAdminAuthSecret] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const effectiveAdminPhone = adminWhatsapp.trim() || '081280009000';
-  const adminWaUrl = buildWhatsAppShareUrl(
-    effectiveAdminPhone,
-    `Halo Admin ${shopName || 'Elsir Laundry'}, saya membutuhkan bantuan terkait akses login sistem kasir.`
-  );
+  useEffect(() => {
+    if (needsSetup) {
+      setAuthMode('register');
+      setRole('admin');
+    }
+  }, [needsSetup]);
+
+  const isRegisterMode = needsSetup || authMode === 'register';
+  const requiresAdminVerification = isRegisterMode && role === 'admin' && !needsSetup && hasExistingAdmin;
+
+  function handleSwitchMode(nextMode: 'login' | 'register') {
+    setAuthMode(nextMode);
+    setError('');
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,9 +54,9 @@ export function AuthScreen({
       return;
     }
 
-    if (needsSetup) {
+    if (isRegisterMode) {
       if (fullName.trim().length < 2) {
-        setError('Nama lengkap admin minimal 2 karakter.');
+        setError('Nama lengkap minimal 2 karakter.');
         return;
       }
       if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUser)) {
@@ -60,17 +71,35 @@ export function AuthScreen({
         setError('Konfirmasi password tidak cocok.');
         return;
       }
+      if (requiresAdminVerification && !adminAuthSecret) {
+        setError('Masukkan password Admin aktif atau Kode Admin untuk mendaftarkan akun Admin baru.');
+        return;
+      }
     }
 
     setSubmitting(true);
     try {
-      const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
+      const endpoint = needsSetup
+        ? '/api/auth/setup'
+        : isRegisterMode
+        ? '/api/auth/register'
+        : '/api/auth/login';
+
       const body = needsSetup
         ? {
             full_name: fullName.trim(),
             shop_name: setupShopName.trim(),
             username: cleanUser,
             password,
+            role,
+          }
+        : isRegisterMode
+        ? {
+            full_name: fullName.trim(),
+            username: cleanUser,
+            password,
+            role,
+            admin_auth_secret: role === 'admin' ? adminAuthSecret : undefined,
           }
         : {
             username: cleanUser,
@@ -130,9 +159,9 @@ export function AuthScreen({
         </div>
       </div>
 
-      <div className="flex min-h-screen items-center justify-center px-6 py-12 lg:col-span-7">
+      <div className="flex min-h-screen items-center justify-center px-6 py-10 lg:col-span-7">
         <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-          <div className="mb-6 flex items-center gap-3">
+          <div className="mb-5 flex items-center gap-3">
             <img
               src={logoUrl}
               alt={shopName}
@@ -141,20 +170,51 @@ export function AuthScreen({
             />
             <div>
               <h2 className="font-display text-xl font-bold text-slate-900">
-                {needsSetup ? 'Aktivasi Akun Admin Pertama' : 'Masuk ke Sistem Kasir'}
+                {needsSetup
+                  ? 'Aktivasi Akun Pertama'
+                  : isRegisterMode
+                  ? 'Daftar Akun Baru'
+                  : 'Masuk ke Sistem Kasir'}
               </h2>
               <p className="text-xs text-slate-500">{shopName}</p>
             </div>
           </div>
 
+          {!needsSetup && (
+            <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('login')}
+                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  authMode === 'login'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('register')}
+                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  authMode === 'register'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Daftar Akun Baru
+              </button>
+            </div>
+          )}
+
           {needsSetup && (
             <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed text-emerald-900">
               <div className="flex items-center gap-2 font-semibold">
                 <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                Pengaturan Awal Pemilik Usaha
+                Pengaturan Awal Akun Usaha
               </div>
               <p className="mt-1 text-emerald-800">
-                Buat akun administrator pertama untuk mengamankan akses database kasir, stok, dan laporan keuangan usaha Anda.
+                Buat akun pertama sebagai Admin atau Kasir untuk mulai menggunakan sistem kasir dan database operasional.
               </p>
             </div>
           )}
@@ -169,32 +229,88 @@ export function AuthScreen({
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {needsSetup && (
+            {isRegisterMode && (
               <>
                 <div>
-                  <label htmlFor="setup-shop-name" className="block text-xs font-semibold text-slate-700">
-                    Nama Usaha Laundry
-                  </label>
-                  <input
-                    id="setup-shop-name"
-                    type="text"
-                    value={setupShopName}
-                    onChange={(e) => setSetupShopName(e.target.value)}
-                    placeholder="Contoh: Bersih Jaya Laundry"
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-blue-900 focus:ring-2 focus:ring-blue-900/15"
-                    required
-                  />
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Pilih Peran Akun
+                  </span>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRole('admin');
+                        setError('');
+                      }}
+                      className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
+                        role === 'admin'
+                          ? 'border-blue-900 bg-blue-50/80 text-blue-950'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold">
+                        <ShieldCheck
+                          className={`h-4 w-4 ${role === 'admin' ? 'text-blue-900' : 'text-slate-400'}`}
+                        />
+                        Admin
+                      </span>
+                      <span className="mt-1 text-[11px] leading-snug text-slate-500">
+                        Kelola usaha, staf & laporan
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRole('kasir');
+                        setError('');
+                      }}
+                      className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
+                        role === 'kasir'
+                          ? 'border-emerald-700 bg-emerald-50/80 text-emerald-950'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold">
+                        <UserCheck
+                          className={`h-4 w-4 ${role === 'kasir' ? 'text-emerald-700' : 'text-slate-400'}`}
+                        />
+                        Kasir
+                      </span>
+                      <span className="mt-1 text-[11px] leading-snug text-slate-500">
+                        Transaksi, pesanan & stok
+                      </span>
+                    </button>
+                  </div>
                 </div>
+
+                {needsSetup && (
+                  <div>
+                    <label htmlFor="setup-shop-name" className="block text-xs font-semibold text-slate-700">
+                      Nama Usaha Laundry
+                    </label>
+                    <input
+                      id="setup-shop-name"
+                      type="text"
+                      value={setupShopName}
+                      onChange={(e) => setSetupShopName(e.target.value)}
+                      placeholder="Contoh: Elsir Laundry"
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-blue-900 focus:ring-2 focus:ring-blue-900/15"
+                      required
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <label htmlFor="setup-full-name" className="block text-xs font-semibold text-slate-700">
-                    Nama Lengkap Admin / Pemilik
+                  <label htmlFor="register-full-name" className="block text-xs font-semibold text-slate-700">
+                    Nama Lengkap ({role === 'admin' ? 'Admin' : 'Kasir'})
                   </label>
                   <input
-                    id="setup-full-name"
+                    id="register-full-name"
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Contoh: Budi Pratama"
+                    placeholder={role === 'admin' ? 'Contoh: Chandra Pratama' : 'Contoh: Sari Dewi'}
                     className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-blue-900 focus:ring-2 focus:ring-blue-900/15"
                     required
                   />
@@ -212,7 +328,7 @@ export function AuthScreen({
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
+                placeholder={isRegisterMode ? 'Minimal 3 karakter (contoh: kasir1)' : 'Masukkan username'}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-blue-900 focus:ring-2 focus:ring-blue-900/15"
                 required
               />
@@ -226,7 +342,7 @@ export function AuthScreen({
                 <input
                   id="auth-password"
                   type="password"
-                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                  autoComplete={isRegisterMode ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
@@ -237,7 +353,7 @@ export function AuthScreen({
               </div>
             </div>
 
-            {needsSetup && (
+            {isRegisterMode && (
               <div>
                 <label htmlFor="setup-confirm-password" className="block text-xs font-semibold text-slate-700">
                   Konfirmasi Password
@@ -255,42 +371,39 @@ export function AuthScreen({
               </div>
             )}
 
+            {requiresAdminVerification && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+                <label htmlFor="register-admin-secret" className="block text-xs font-semibold text-amber-950">
+                  Verifikasi Admin (Password Admin Aktif / Kode Admin)
+                </label>
+                <input
+                  id="register-admin-secret"
+                  type="password"
+                  value={adminAuthSecret}
+                  onChange={(e) => setAdminAuthSecret(e.target.value)}
+                  placeholder="Masukkan password Admin yang sudah terdaftar"
+                  className="mt-1.5 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition-colors focus:border-blue-900 focus:ring-2 focus:ring-blue-900/15"
+                  required
+                />
+                <p className="mt-1 text-[11px] leading-snug text-amber-800">
+                  Untuk keamanan, pendaftaran akun Admin baru memerlukan verifikasi dari Admin yang sudah terdaftar (akun Kasir dapat langsung didaftarkan).
+                </p>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
             >
-              {needsSetup ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
+              {isRegisterMode ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
               {submitting
                 ? 'Memproses...'
-                : needsSetup
-                ? 'Buat Akun & Masuk'
+                : isRegisterMode
+                ? `Daftar sebagai ${role === 'admin' ? 'Admin' : 'Kasir'} & Masuk`
                 : 'Masuk ke Dashboard'}
             </button>
           </form>
-
-          <div className="mt-6 border-t border-slate-100 pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-800">
-                  Kontak & Bantuan Admin
-                </p>
-                <p className="mt-0.5 flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-800">
-                  <Phone className="h-3.5 w-3.5 shrink-0" />
-                  <span>{effectiveAdminPhone}</span>
-                </p>
-              </div>
-              <a
-                href={adminWaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
-              >
-                <MessageCircle className="h-4 w-4" />
-                Chat WA Admin
-              </a>
-            </div>
-          </div>
         </div>
       </div>
     </div>

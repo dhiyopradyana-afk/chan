@@ -11,6 +11,7 @@ import {
   hashPassword,
   requireAuth,
   resolveSessionUser,
+  safeCompareSecret,
   setSessionCookie,
   verifyPassword,
   type AuthenticatedRequest,
@@ -72,6 +73,10 @@ app.get('/api/auth/status', (req, res) => {
   const userCount = getUserCount();
   const hasEnvPasscode = getEnvAdminPasscode().length > 0;
   const needsSetup = userCount === 0 && !hasEnvPasscode;
+  const adminRow = db
+    .prepare("SELECT COUNT(*) as count FROM users WHERE role = 'admin'")
+    .get() as { count: number };
+  const hasExistingAdmin = adminRow.count > 0 || hasEnvPasscode;
   const user = resolveSessionUser(req);
   const settings = db
     .prepare('SELECT shop_name, logo_url, whatsapp FROM settings WHERE id = 1')
@@ -79,6 +84,7 @@ app.get('/api/auth/status', (req, res) => {
 
   res.json({
     needsSetup,
+    hasExistingAdmin,
     authenticated: Boolean(user),
     user,
     shopPreview: settings ?? {
@@ -95,7 +101,7 @@ app.post('/api/auth/setup', (req, res) => {
     return;
   }
   if (getUserCount() > 0 || getEnvAdminPasscode().length > 0) {
-    res.status(409).json({ error: 'Akun admin awal sudah dibuat. Silakan login.' });
+    res.status(409).json({ error: 'Akun awal sudah dibuat. Silakan login atau daftar melalui menu Daftar Akun Baru.' });
     return;
   }
 
@@ -103,6 +109,7 @@ app.post('/api/auth/setup', (req, res) => {
   const username = String(req.body?.username ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
   const shopName = String(req.body?.shop_name ?? '').trim();
+  const role: 'admin' | 'kasir' = req.body?.role === 'kasir' ? 'kasir' : 'admin';
 
   if (fullName.length < 2 || fullName.length > 80) {
     res.status(400).json({ error: 'Nama lengkap minimal 2 karakter.' });
@@ -127,7 +134,7 @@ app.post('/api/auth/setup', (req, res) => {
     }
     const info = db
       .prepare('INSERT INTO users (username, full_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(username, fullName, 'admin', passwordHash, now);
+      .run(username, fullName, role, passwordHash, now);
 
     if (shopName.length >= 2) {
       db.prepare('UPDATE settings SET shop_name = ?, updated_at = ? WHERE id = 1').run(shopName, now);
@@ -137,9 +144,86 @@ app.post('/api/auth/setup', (req, res) => {
       id: Number(info.lastInsertRowid),
       username,
       full_name: fullName,
-      role: 'admin' as const,
+      role,
     };
   })();
+
+  setSessionCookie(res, createdUser);
+  res.status(201).json({ user: createdUser });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  if (req.headers['x-requested-with'] !== 'XMLHttpRequest') {
+    res.status(403).json({ error: 'Permintaan tidak terverifikasi.' });
+    return;
+  }
+
+  const fullName = String(req.body?.full_name ?? '').trim();
+  const username = String(req.body?.username ?? '').trim().toLowerCase();
+  const password = String(req.body?.password ?? '');
+  const rawRole = String(req.body?.role ?? 'kasir').trim().toLowerCase();
+  const adminAuthSecret = String(req.body?.admin_auth_secret ?? '');
+
+  if (rawRole !== 'admin' && rawRole !== 'kasir') {
+    res.status(400).json({ error: 'Peran akun harus Admin atau Kasir.' });
+    return;
+  }
+  const role: 'admin' | 'kasir' = rawRole;
+
+  if (fullName.length < 2 || fullName.length > 80) {
+    res.status(400).json({ error: 'Nama lengkap minimal 2 karakter.' });
+    return;
+  }
+  if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
+    res.status(400).json({ error: 'Username harus 3–32 karakter (huruf kecil, angka, titik, atau garis bawah).' });
+    return;
+  }
+  if (password.length < 6 || password.length > 100) {
+    res.status(400).json({ error: 'Password minimal 6 karakter.' });
+    return;
+  }
+
+  if (role === 'admin') {
+    const existingAdmins = db
+      .prepare("SELECT id, password_hash FROM users WHERE role = 'admin'")
+      .all() as Array<{ id: number; password_hash: string }>;
+    const envPasscode = getEnvAdminPasscode();
+
+    if (existingAdmins.length > 0 || envPasscode.length > 0) {
+      const envOk = envPasscode.length > 0 && safeCompareSecret(adminAuthSecret, envPasscode);
+      const adminPwOk =
+        adminAuthSecret.length > 0 &&
+        existingAdmins.some((admin) => verifyPassword(adminAuthSecret, admin.password_hash));
+
+      if (!envOk && !adminPwOk) {
+        res.status(403).json({
+          error:
+            'Verifikasi Admin diperlukan. Masukkan password Admin aktif atau Kode Admin untuk membuat akun Admin baru.',
+        });
+        return;
+      }
+    }
+  }
+
+  const existingUser = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+  if (existingUser) {
+    res.status(409).json({ error: 'Username sudah terdaftar. Gunakan username lain.' });
+    return;
+  }
+
+  const now = getJakartaDateTimeString();
+  const passwordHash = hashPassword(password);
+
+  const info = db
+    .prepare('INSERT INTO users (username, full_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(username, fullName, role, passwordHash, now);
+
+  const createdUser = {
+    id: Number(info.lastInsertRowid),
+    username,
+    full_name: fullName,
+    role,
+  };
 
   setSessionCookie(res, createdUser);
   res.status(201).json({ user: createdUser });
