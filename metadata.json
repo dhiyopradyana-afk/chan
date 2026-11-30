@@ -1,0 +1,6 @@
+{
+  "name": "LAUNDRY MANAGEMENT SYSTEM",
+  "description": "Aplikasi web kasir dan manajemen operasional laundry profesional untuk mengelola transaksi, pelanggan, harga layanan, pengeluaran, stok perlengkapan, dan laporan keuangan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
